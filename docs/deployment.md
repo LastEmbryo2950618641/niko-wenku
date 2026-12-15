@@ -55,6 +55,8 @@ cp deploy/wenku-archive.service "$HOME/.config/systemd/user/"
 ```ini
 ARCHIVE_PORT=4178
 ARCHIVE_PUBLIC_ORIGIN=https://books.example.org
+# 可选：只读别名，用逗号分隔，主备应配置相同的值。请换成实际部署地址。
+ARCHIVE_READ_ORIGINS=https://192.0.2.10
 ARCHIVE_AUTH_FILE=/home/archive/.local/share/wenku-archive/secrets/admin-auth.json
 ARCHIVE_LIBRARY=/home/archive/.local/share/wenku-archive/library
 ARCHIVE_QUEUE=/home/archive/.local/share/wenku-archive/download-queue.json
@@ -69,6 +71,8 @@ sudo loginctl enable-linger "$(id -un)"
 ```
 
 将 `deploy/nginx-location.conf` 复制到 Nginx snippets 目录，并在公开站点的 `server {}` 中 include。该配置将文库放在域名根路径 `/`，将旧 `/wenku/` 地址跳转到首页，并把原站点保留在 `/worldseed/`。确认同一个 `server {}` 中没有重复的 `location /`，运行 `sudo nginx -t` 通过后 reload。书库位于 `/#/library`，任务管理位于 `/#/tasks`。首次上线后，登录任务页可查看状态并点击启动；停止任务不关闭网站。
+
+`ARCHIVE_PUBLIC_ORIGIN` 仍是唯一可以登录、管理和发布的公开地址。`ARCHIVE_READ_ORIGINS` 仅额外开放 GET/HEAD 书目、详情、章节、文件与健康检查，不带路径、账号或通配符，默认不添加别名。主服务设置在其 `server.env`；单独运行备用安装脚本时应在 sudo 后用 `env ARCHIVE_READ_ORIGINS=https://192.0.2.10` 传入相同配置。健康的备用服务默认不会被网页发布重启，首次启用时须单独更新主备。
 
 如果使用独立域名和根路径，构建时省略 `ARCHIVE_BASE_PATH`，参考 `deploy/nginx-root.conf`。HTTPS 由现有反向代理终止，`ARCHIVE_PUBLIC_ORIGIN` 必须与浏览器的 origin 完全一致。Node 服务始终绑定 `127.0.0.1`；不要直接暴露无反代的内部端口。
 

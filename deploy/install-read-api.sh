@@ -8,13 +8,18 @@ fi
 service_user=$1
 library=$(realpath -e -- "$2")
 public_origin=$3
+read_origins=${ARCHIVE_READ_ORIGINS:-}
 site=$(realpath -e -- "$4")
 source=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 id "$service_user" >/dev/null
 [[ $service_user =~ ^[a-z_][a-z0-9_-]*$ ]]
 [[ -d $library ]]
-/usr/bin/node --input-type=module - "$library" "$public_origin" <<'JS'
-const [library, origin] = process.argv.slice(2);
+/usr/bin/node --input-type=module - "$library" "$public_origin" "$read_origins" <<'JS'
+const [library, origin, aliases] = process.argv.slice(2);
+for (const value of aliases ? aliases.split(',') : []) {
+  const alias = new URL(value);
+  if (!['http:', 'https:'].includes(alias.protocol) || alias.origin !== value || alias.hostname.includes('*') || /[\s"\\%]/.test(value)) throw new Error('Invalid ARCHIVE_READ_ORIGINS');
+}
 if (/[\s"\\%]/.test(library)) throw new Error('System service library path must not contain spaces, quotes, backslashes or %');
 const url = new URL(origin);
 if (!['http:', 'https:'].includes(url.protocol) || url.origin !== origin) throw new Error('PUBLIC_ORIGIN must be a plain HTTP(S) origin');
@@ -63,7 +68,7 @@ for name in app read-api library text captcha; do install -m 644 "$source/server
 install -m 644 "$source/shared/language.mjs" "$release/shared/"
 install -d -m 700 -o "$service_user" -g "$(id -gn "$service_user")" /var/lib/niko-wenku-read-api
 changed=true
-printf 'ARCHIVE_READ_PORT=4179\nARCHIVE_LIBRARY=%s\nARCHIVE_READ_STATE_DIR=/var/lib/niko-wenku-read-api\nARCHIVE_PUBLIC_ORIGIN=%s\n' "$library" "$public_origin" > "$envfile"
+printf 'ARCHIVE_READ_PORT=4179\nARCHIVE_LIBRARY=%s\nARCHIVE_READ_STATE_DIR=/var/lib/niko-wenku-read-api\nARCHIVE_PUBLIC_ORIGIN=%s\nARCHIVE_READ_ORIGINS=%s\n' "$library" "$public_origin" "$read_origins" > "$envfile"
 chmod 600 "$envfile"
 escaped_library=$(printf '%s' "$library" | sed 's/[&|]/\\&/g')
 sed -e "s|@SERVICE_USER@|$service_user|g" -e "s|@LIBRARY_ROOT@|$escaped_library|g" "$source/deploy/niko-wenku-read-api.service" > "$unit"

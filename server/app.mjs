@@ -24,7 +24,28 @@ async function readJson(req, maxBytes = 180 * 1024 * 1024) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { throw new ArchiveError('JSON 格式不正确'); }
 }
-export async function createAppServer({ libraryRoot, webRoot, dev = false, worker, adminAuthFile, publicOrigin, readOnly = false, stateDir, captchaService = createCaptchaService() }) {
+const bookRoute = /^\/api\/books\/([^/]+)(?:\/(chapters|files)\/([^/]+))?$/;
+function publicReadPath(path) {
+  return path === '/api/health' || path === '/api/library' || bookRoute.test(path);
+}
+
+// Read aliases never become login, administration or publishing origins.
+function readHosts(publicUrl, aliases) {
+  const hosts = new Map();
+  if (!publicUrl && aliases) throw new Error('配置只读别名必须先指定公开地址');
+  for (const value of aliases ? aliases.split(',') : []) {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== value.trim() || url.hostname.includes('*')) {
+      throw new Error('只读别名必须是规范的 HTTP/HTTPS origin');
+    }
+    if (url.host === publicUrl.host) continue;
+    hosts.set(url.host, url.origin);
+    if (!url.port) hosts.set(url.host + (url.protocol === 'https:' ? ':443' : ':80'), url.origin);
+  }
+  return hosts;
+}
+
+export async function createAppServer({ libraryRoot, webRoot, dev = false, worker, adminAuthFile, publicOrigin, readOrigins = '', readOnly = false, stateDir, captchaService = createCaptchaService() }) {
   let publicUrl;
   if (publicOrigin) {
     publicUrl = new URL(publicOrigin);
@@ -32,6 +53,7 @@ export async function createAppServer({ libraryRoot, webRoot, dev = false, worke
     if (!readOnly && !adminAuthFile) throw new Error('公开部署必须配置管理登录（ARCHIVE_AUTH_FILE）');
     if (dev) throw new Error('公开部署请先构建前端，不使用开发服务器');
   }
+  const aliases = readHosts(publicUrl, readOrigins);
   if (readOnly) {
     if (dev) throw new Error('只读 API 不启动开发服务器');
     const within = (root, path) => { const rel = relative(root, path); return !rel || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + (process.platform === 'win32' ? '\\' : '/'))); };
@@ -75,13 +97,17 @@ export async function createAppServer({ libraryRoot, webRoot, dev = false, worke
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     try {
-      const host = req.headers.host || '127.0.0.1';
-      const origin = publicUrl && host === publicUrl.host ? publicUrl.origin : 'http://' + host;
+      const host = (req.headers.host || '127.0.0.1').toLowerCase();
+      const alias = aliases.get(host);
+      const canonical = publicUrl && (host === publicUrl.host || (!publicUrl.port && host === publicUrl.host + (publicUrl.protocol === 'https:' ? ':443' : ':80')));
+      const origin = canonical ? publicUrl.origin : alias ?? 'http://' + host;
       const url = new URL(req.url || '/', origin);
-      if (url.origin !== origin || (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && (!publicUrl || url.host !== publicUrl.host))) throw new ArchiveError('不允许访问此主机地址', 403);
+      const reading = ['GET', 'HEAD'].includes(req.method);
+      const allowed = canonical || (alias ? reading && publicReadPath(url.pathname) : ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname));
+      if (url.origin !== origin || !allowed) throw new ArchiveError('不允许访问此主机地址', 403);
       if (readOnly) {
-        if (!['GET', 'HEAD'].includes(req.method)) throw new ArchiveError('备用服务仅支持读取', 405);
-        if (!['/api/health', '/api/library'].includes(url.pathname) && !/^\/api\/books\/[^/]+(?:\/(chapters|files)\/[^/]+)?$/.test(url.pathname)) throw new ArchiveError('接口不存在', 404);
+        if (!reading) throw new ArchiveError('备用服务仅支持读取', 405);
+        if (!publicReadPath(url.pathname)) throw new ArchiveError('接口不存在', 404);
       }
       if (!['GET', 'HEAD', 'POST'].includes(req.method)) throw new ArchiveError('不支持的方法', 405);
       const currentSession = adminAuth?.session(req);
@@ -192,8 +218,8 @@ export async function createAppServer({ libraryRoot, webRoot, dev = false, worke
         library.invalidate();
         return json(res, 201, receipt);
       }
-      const match = /^\/api\/books\/([^/]+)(?:\/(chapters|files)\/([^/]+))?$/.exec(url.pathname);
-      if (match && ['GET', 'HEAD'].includes(req.method)) {
+      const match = bookRoute.exec(url.pathname);
+      if (match && reading) {
         const id = decodeURIComponent(match[1]);
         if (!match[2]) return json(res, 200, await library.detail(id));
         if (match[2] === 'chapters') return json(res, 200, await library.chapter(id, Number(match[3])));

@@ -15,7 +15,7 @@ async function usable(baseUrl, timeoutMs) {
   } catch { return false; }
 }
 
-export async function ensureReadApi({ serviceUser, libraryRoot, publicOrigin, sitePath, baseUrl = 'http://127.0.0.1:4179', timeoutMs = 2000, install } = {}) {
+export async function ensureReadApi({ serviceUser, libraryRoot, publicOrigin, readOrigins = process.env.ARCHIVE_READ_ORIGINS || '', sitePath, baseUrl = 'http://127.0.0.1:4179', timeoutMs = 2000, install } = {}) {
   if (await usable(baseUrl, timeoutMs)) {
     console.log('备用服务可用，跳过部署、重启和配置修改。');
     return { action: 'skipped' };
@@ -25,7 +25,7 @@ export async function ensureReadApi({ serviceUser, libraryRoot, publicOrigin, si
   else {
     if (![serviceUser, libraryRoot, publicOrigin, sitePath].every(value => typeof value === 'string' && value)) throw new Error('修复备用服务需要用户名、书库路径、公开 origin 和 Nginx 配置路径');
     await new Promise((done, reject) => {
-      const child = spawn('bash', [fileURLToPath(new URL('./install-read-api.sh', import.meta.url)), serviceUser, libraryRoot, publicOrigin, sitePath], { stdio: 'inherit' });
+      const child = spawn('bash', [fileURLToPath(new URL('./install-read-api.sh', import.meta.url)), serviceUser, libraryRoot, publicOrigin, sitePath], { stdio: 'inherit', env: { ...process.env, ARCHIVE_READ_ORIGINS: readOrigins } });
       child.once('error', reject);
       child.once('exit', code => code === 0 ? done() : reject(new Error('备用服务安装失败，退出码：' + code)));
     });

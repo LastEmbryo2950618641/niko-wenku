@@ -15,7 +15,8 @@ const port = Number(values.port || process.env.ARCHIVE_READ_PORT || 4179);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口必须在 1–65535 之间');
 const server = await createAppServer({
   libraryRoot: resolve(library), stateDir: resolve(state), readOnly: true,
-  publicOrigin: values['public-origin'] || process.env.ARCHIVE_PUBLIC_ORIGIN
+  publicOrigin: values['public-origin'] || process.env.ARCHIVE_PUBLIC_ORIGIN,
+  readOrigins: process.env.ARCHIVE_READ_ORIGINS
 });
 server.on('error', error => { console.error(error.message); process.exitCode = 1; });
 server.listen(port, '127.0.0.1', () => console.log('文库只读备用 API：http://127.0.0.1:' + port));
