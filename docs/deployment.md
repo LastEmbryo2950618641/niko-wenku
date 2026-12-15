@@ -113,9 +113,9 @@ systemctl --user restart wenku-archive
 只检查并按需修复备用（不主动升级健康服务）：
 
 ```sh
-sudo node deploy/ensure-read-api.mjs \
+sudo env ARCHIVE_READ_ORIGINS=https://111.229.32.85 node deploy/ensure-read-api.mjs \
   liuqi /home/liuqi/.local/share/wenku-archive/library \
-  http://111.229.32.85 /etc/nginx/sites-enabled/worldseed
+  https://nikoniko.cn /etc/nginx/snippets/niko-home-server.conf
 ```
 
 在 Linux 服务器上的 `niko-wenku` 源码目录执行（替换用户名、真实书库路径、公开 origin 和站点配置路径）：
@@ -123,9 +123,9 @@ sudo node deploy/ensure-read-api.mjs \
 ```sh
 node --test test/read-api.test.mjs test/read-failover-config.test.mjs
 node deploy/test-read-failover.mjs
-sudo bash deploy/install-read-api.sh \
+sudo env ARCHIVE_READ_ORIGINS=https://111.229.32.85 bash deploy/install-read-api.sh \
   liuqi /home/liuqi/.local/share/wenku-archive/library \
-  http://111.229.32.85 /etc/nginx/sites-enabled/worldseed
+  https://nikoniko.cn /etc/nginx/snippets/niko-home-server.conf
 ```
 
 隔离集成检查需要本机安装 Nginx，只使用临时目录、高位本机端口和临时测试进程，**不会停止实际主服务或重载生产 Nginx**。它验证主优先、故障切换、超时、404 不切换、恢复回切、两套地址、正文哈希和管理接口隔离。

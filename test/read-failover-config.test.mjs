@@ -33,6 +33,20 @@ test('gateway install preserves existing TLS, management and other apps and can 
   assert.ok((await readdir(join(base, 'conf.d'))).some(name => name.endsWith('.conf')));
 });
 
+test('reinstalling a shared unindented snippet keeps exactly one read include', async t => {
+  const { configureReadFailover } = await import('../deploy/configure-read-failover.mjs');
+  const base = await mkdtemp(join(tmpdir(), 'wenku-shared-'));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const sitePath = join(base, 'niko-home-server.conf');
+  const include = 'include ' + base.replaceAll('\\', '/') + '/snippets/niko-wenku-read-locations.conf;';
+  const snippet = `# BEGIN wenku read failover\n${include}\n# END wenku read failover\n\nlocation = /nikowenku-archive {\n    return 308 /nikowenku-archive/;\n}\n`;
+  await writeFile(sitePath, snippet);
+  for (let pass = 0; pass < 2; pass++) {
+    await configureReadFailover({ sitePath, nginxRoot: base, validate: async () => {}, reload: async () => {} });
+    assert.equal(await readFile(sitePath, 'utf8'), snippet);
+  }
+});
+
 test('failed nginx validation rolls back every changed config', async t => {
   const { configureReadFailover } = await import('../deploy/configure-read-failover.mjs');
   const base = await mkdtemp(join(tmpdir(), 'wenku-gateway-rollback-'));

@@ -17,12 +17,14 @@ export async function configureReadFailover({ sitePath, nginxRoot = '/etc/nginx'
   // Resolve the enabled-site symlink; never replace it or overwrite other sites.
   sitePath = await realpath(sitePath);
   const original = await readFile(sitePath, 'utf8');
-  const marker = /    # BEGIN wenku read failover[\s\S]*?    # END wenku read failover\r?\n(?:\r?\n)?/g;
+  const marker = /^[ \t]*# BEGIN wenku read failover\r?\n[ \t]*include [^;\r\n]+\/niko-wenku-read-locations\.conf;\r?\n[ \t]*# END wenku read failover\r?\n(?:\r?\n)?/gm;
   const clean = original.replace(marker, '');
   const anchors = [...clean.matchAll(/^([ \t]*)location = \/nikowenku-archive \{/gm)];
   if (anchors.length !== 1) throw new Error('需要唯一的 /nikowenku-archive 站点入口，未修改配置');
   const anchor = anchors[0];
-  const block = '    # BEGIN wenku read failover\n    include ' + join(nginxRoot, 'snippets/niko-wenku-read-locations.conf').replaceAll('\\', '/') + ';\n    # END wenku read failover\n\n';
+  const indent = anchor[1];
+  const include = join(nginxRoot, 'snippets/niko-wenku-read-locations.conf').replaceAll('\\', '/');
+  const block = `${indent}# BEGIN wenku read failover\n${indent}include ${include};\n${indent}# END wenku read failover\n\n`;
   const updated = clean.slice(0, anchor.index) + block + clean.slice(anchor.index);
   const changes = [{ path: sitePath, content: updated }];
   for (const [from, to] of [
